@@ -428,11 +428,17 @@ def run_batch(picks: List[Pick], find_dup: Callable, build: Callable, add: Calla
 
 
 def merge_results(prev: BatchResult, new: BatchResult, retried: List[str]) -> BatchResult:
-    """After a retry: earlier outcomes stay, except for the retried words."""
+    """Another round on top of the report so far.
+
+    The words of this round lose their earlier outcome: the round just run is
+    what happened to them. A warning is about the setup, not about a word, so
+    it is not repeated for every round.
+    """
     again = set(retried)
+    seen = set(prev.warnings)
     return BatchResult(
         [o for o in prev.outcomes if o.word not in again] + new.outcomes,
-        prev.warnings + new.warnings,
+        prev.warnings + [w for w in new.warnings if w not in seen],
     )
 
 

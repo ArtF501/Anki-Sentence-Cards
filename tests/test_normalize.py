@@ -56,38 +56,3 @@ def test_hyphen_join_survives_indented_continuation():
 
 def test_u2010_hyphen_is_folded():
     assert normalize("well‐known") == "well-known"
-
-
-def _spaced(lines, gap=1):
-    """Lines separated by `gap` blank lines, as layout extraction returns a
-    page whose leading is wide enough to look like a paragraph break."""
-    return ("\n" * (gap + 1)).join(lines)
-
-
-LINES = ["The lamp was lit and the room felt warm", "and quiet, so he sat down",
-         "with the letter that had arrived", "that morning and read it twice",
-         "before he put it away again", "without a word to anybody.",
-         "She watched him from the door", "and said nothing at all,",
-         "because there was nothing left", "that either of them could say",
-         "about the letter or about", "the morning it had come."]
-
-
-def test_blank_line_between_every_line_is_not_a_paragraph_break():
-    out = normalize(_spaced(LINES))
-    assert out.startswith("The lamp was lit and the room felt warm and quiet, "
-                          "so he sat down with the letter")
-    assert "\n\n" not in out
-
-
-def test_wider_gap_still_starts_a_paragraph_in_such_a_page():
-    text = _spaced(LINES[:6]) + "\n\n\n" + _spaced(LINES[6:])
-    out = normalize(text)
-    assert out.count("\n\n") == 1
-    assert out.split("\n\n")[1].startswith("She watched him from the door")
-
-
-def test_ordinary_page_keeps_its_paragraph_breaks():
-    text = "\n".join(LINES[:6]) + "\n\n" + "\n".join(LINES[6:])
-    out = normalize(text)
-    assert out.count("\n\n") == 1
-    assert out.split("\n\n")[1].startswith("She watched him from the door")

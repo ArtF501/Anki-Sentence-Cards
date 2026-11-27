@@ -581,3 +581,25 @@ def test_pick_state_back_works_after_the_last_word():
     assert st.done
     assert st.back() is True
     assert not st.done and st.current == "a" and st.picks == []
+
+
+def test_pick_state_back_undoes_a_manual_sentence():
+    st = b.PickState(["a", "b"])
+    assert st.choose_manual("a is here")
+    assert st.back() is True          # a hand-typed sentence is a step like any
+    assert st.current == "a" and st.picks == []
+
+
+def test_pick_state_back_then_skip_changes_the_kind_of_step():
+    st = b.PickState(["a", "b"])
+    st.choose(occ())
+    st.back()
+    st.skip()
+    assert st.skipped == ["a"] and st.picks == [] and st.current == "b"
+
+
+def test_merge_results_does_not_repeat_a_warning():
+    prev = b.BatchResult([], ["ключ DeepL не задан"])
+    new = b.BatchResult([], ["ключ DeepL не задан", "и ещё одно"])
+    assert b.merge_results(prev, new, []).warnings == [
+        "ключ DeepL не задан", "и ещё одно"]
