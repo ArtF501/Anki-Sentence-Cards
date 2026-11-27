@@ -52,7 +52,8 @@ def test_wrong_shape_cache_is_reparsed(tmp_path):
     library.load_book(p, cache)
     cf = _cache_path(p, cache)
     mt = json.loads(cf.read_text())["mtime"]
-    cf.write_text(json.dumps({"v": 1, "mtime": mt, "sentences": [1, 2]}))
+    cf.write_text(json.dumps({"v": library._CACHE_VERSION, "mtime": mt,
+                              "sentences": [1, 2]}))
     assert library.load_book(p, cache).sentences == ["One.", "Two."]
 
 
@@ -73,3 +74,9 @@ def test_unwritable_cache_dir_does_not_break_loading(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
     assert library.load_book(_book(tmp_path), blocker / "sub").sentences == ["One.", "Two."]
+
+
+def test_cache_version_is_past_the_plain_pdf_parse():
+    """Version 1 was written while PDFs were read the plain way, so its
+    sentences hold words split in the middle. It must never be trusted again."""
+    assert library._CACHE_VERSION >= 2

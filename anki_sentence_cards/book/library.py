@@ -10,7 +10,7 @@ from .normalize import normalize
 from .sentences import split_sentences
 
 
-_CACHE_VERSION = 1  # bump when normalize/split rules change
+_CACHE_VERSION = 2  # bump when normalize/split rules change
 
 
 @dataclass

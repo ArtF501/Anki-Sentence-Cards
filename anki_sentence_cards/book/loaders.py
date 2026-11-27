@@ -135,9 +135,40 @@ def _ensure_pypdf():
     return pypdf
 
 
+SHORTFALL = 0.9  # below this share of the plain text, layout mode lost something
+
+
+def _page_text(page) -> str:
+    """One page as text, read in layout mode.
+
+    The plain extractor decides where the spaces are by the size of the jump
+    between two text runs, so a book that kerns or justifies its lines — which
+    draws `speak` as `s` at one point and `peak` at the next — comes out as
+    `s peak`, and the word is then neither readable nor findable. Layout mode
+    measures where the glyphs actually land and does not invent that space.
+
+    Its vertical spacing is turned off: it marks vertical distance with blank
+    lines, and a blank line means a new paragraph downstream, so a book set
+    with wide leading would come back with every line as its own paragraph —
+    sentences cut at the line end and hyphenated words left broken.
+
+    Layout mode is experimental: it can refuse a page, and it can quietly
+    return less than the whole page (text inside a form object, or drawn with
+    a rotated matrix, is dropped without an error). Either way the page is
+    read the old way instead of coming back half empty.
+    """
+    try:
+        text = page.extract_text(extraction_mode="layout",
+                                 layout_mode_space_vertically=False) or ""
+    except Exception:
+        return page.extract_text() or ""
+    plain = page.extract_text() or ""
+    return plain if len(text) < SHORTFALL * len(plain) else text
+
+
 def _load_pdf(path: Path) -> str:
     _ensure_typing_extensions()
     pypdf = _ensure_pypdf()
 
     reader = pypdf.PdfReader(str(path))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    return "\n".join(_page_text(page) for page in reader.pages)

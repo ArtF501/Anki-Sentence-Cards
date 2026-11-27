@@ -8,8 +8,8 @@ import os
 
 from aqt.operations import QueryOp
 from aqt.qt import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
-    QPushButton, QSize, QStackedWidget, Qt, QVBoxLayout, QWidget,
+    QDialog, QHBoxLayout, QKeySequence, QLabel, QListWidget, QListWidgetItem,
+    QPlainTextEdit, QPushButton, QSize, QStackedWidget, Qt, QVBoxLayout, QWidget,
 )
 from aqt.utils import askUser, showText, showWarning
 
@@ -69,9 +69,20 @@ class MainDialog(QDialog):
         lay.addWidget(QLabel("Слова или фразы, по одному в строке:"))
         self.words_edit = QPlainTextEdit()
         lay.addWidget(self.words_edit, 1)
+        row = QHBoxLayout()
+        # the report of the earlier rounds must stay reachable: coming back
+        # here for more words is not a way out of the window
+        self.report_btn = QPushButton("К отчёту")
+        self.report_btn.setAutoDefault(False)
+        self.report_btn.clicked.connect(lambda: self.stack.setCurrentIndex(PAGE_REPORT))
+        self.report_btn.hide()
         self.start_btn = QPushButton("Начать")
+        self.start_btn.setAutoDefault(False)
         self.start_btn.clicked.connect(self._start)
-        lay.addWidget(self.start_btn)
+        row.addWidget(self.report_btn)
+        row.addStretch(1)
+        row.addWidget(self.start_btn)
+        lay.addLayout(row)
         return w
 
     def _start(self):
@@ -123,6 +134,12 @@ class MainDialog(QDialog):
         QueryOp(parent=self, op=op, success=ok).failure(fail).with_progress("Загрузка книги...").run_in_background()
 
     def _open_state(self, words):
+        # this round is what happened to these words, so the report forgets
+        # what an earlier round said about them — otherwise a word done now
+        # stays listed as skipped or as a duplicate from before
+        self._retrying = list(words)
+        again = set(words)
+        self.skipped_all = [w for w in self.skipped_all if w not in again]
         self.state = batch.PickState(words)
         self.stack.setCurrentIndex(PAGE_PICK)
         self._show_word()
@@ -139,6 +156,10 @@ class MainDialog(QDialog):
         lay.addWidget(self.info)
         self.list = QListWidget()
         self.list.setWordWrap(True)
+        # a click would otherwise move the focus into the list, and from there
+        # its own key handling swallows the digits and Backspace before this
+        # dialog sees them: the shortcuts would die after the first mouse click
+        self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.list.itemClicked.connect(self._clicked)
         lay.addWidget(self.list, 1)
         self.manual_edit = QPlainTextEdit()
@@ -147,23 +168,41 @@ class MainDialog(QDialog):
         self.manual_edit.hide()
         lay.addWidget(self.manual_edit)
         row = QHBoxLayout()
+        self.back_btn = QPushButton("Назад")
+        self.back_btn.setToolTip("Вернуться к предыдущему слову (Backspace)")
+        # a button shortcut is seen before the key reaches the focused widget,
+        # so it works right after a sentence was clicked with the mouse; the
+        # manual box claims Backspace for itself while the caret is in it
+        self.back_btn.setShortcut(QKeySequence("Backspace"))
+        self.back_btn.clicked.connect(self._back)
         self.manual_btn = QPushButton("Вписать предложение вручную")
         self.manual_btn.clicked.connect(self._manual)
-        skip = QPushButton("Пропустить")
-        skip.clicked.connect(self._skip)
+        self.skip_btn = QPushButton("Пропустить")
+        self.skip_btn.clicked.connect(self._skip)
+        self.collect_btn = QPushButton("Собрать карточки")
+        self.collect_btn.clicked.connect(self._collect)
+        self.collect_btn.hide()
+        for b in (self.back_btn, self.manual_btn, self.skip_btn, self.collect_btn):
+            b.setAutoDefault(False)  # Enter must not fire whichever came first
+        row.addWidget(self.back_btn)
         row.addWidget(self.manual_btn)
+        row.addWidget(self.collect_btn)
         row.addStretch(1)
-        row.addWidget(skip)
+        row.addWidget(self.skip_btn)
         lay.addLayout(row)
         return w
 
     def _show_word(self):
         st = self.state
         if st.done:
-            self._finish_picking()
+            self._show_ready()
             return
+        self.collect_btn.hide()
+        self.manual_btn.show()
+        self.skip_btn.show()
         word = st.current
         self.title.setText("%s    %s" % (word, st.counter))
+        self.back_btn.setEnabled(bool(st.history))
         self.occs, truncated = find_occurrences(self.sentences, word, self.settings.occurrence_limit)
         self.manual_edit.clear()
         self.manual_edit.hide()
@@ -185,6 +224,35 @@ class MainDialog(QDialog):
             item.setSizeHint(QSize(width, label.heightForWidth(width) + 10))
             self.list.addItem(item)
             self.list.setItemWidget(item, label)
+
+    def _show_ready(self):
+        """Every word answered, batch not started yet.
+
+        One explicit click starts it, so the last sentence can still be taken
+        back: picking it used to start the batch at once, and a misclick there
+        went straight into a real note.
+        """
+        st = self.state
+        self.occs = []
+        self.title.setText("Готово")
+        self.info.setText(
+            "Выбрано слов: %d, пропущено: %d. «Назад» вернёт к последнему слову."
+            % (len(st.picks), len(st.skipped)))
+        self.list.clear()
+        # an empty box over the whole page reads as a failure; hiding it makes
+        # the rest of the page float, so the list says what it is instead
+        self.list.addItem(QListWidgetItem("— все слова разобраны —"))
+        self.manual_edit.clear()
+        self.manual_edit.hide()
+        self.manual_btn.hide()
+        self.skip_btn.hide()
+        self.collect_btn.show()
+        self.collect_btn.setFocus()
+        self.back_btn.setEnabled(bool(st.history))
+
+    def _collect(self):
+        self.collect_btn.hide()
+        self._finish_picking()
 
     def _clicked(self, item):
         self._select(self.list.row(item))
@@ -209,10 +277,15 @@ class MainDialog(QDialog):
         self.state.skip()
         self._show_word()
 
+    def _back(self):
+        if self.state is not None and self.state.back():
+            self._show_word()
+
     def keyPressEvent(self, e):
         digit = e.text() in tuple("123456789")
         page = self.stack.currentIndex()
-        if page == PAGE_PICK and digit and not self.manual_edit.hasFocus():
+        typing = self.manual_edit.hasFocus()
+        if page == PAGE_PICK and digit and not typing:
             self._select(int(e.text()) - 1)
             return
         if page == PAGE_CHOOSE and digit:
@@ -335,9 +408,13 @@ class MainDialog(QDialog):
         row = QHBoxLayout()
         self.retry_btn = QPushButton("Повторить проблемные")
         self.retry_btn.clicked.connect(self._retry)
+        more = QPushButton("Ещё слова")
+        more.setToolTip("Вернуться к списку слов; книга останется загруженной")
+        more.clicked.connect(self._more_words)
         close = QPushButton("Закрыть")
         close.clicked.connect(self.accept)
         row.addWidget(self.retry_btn)
+        row.addWidget(more)
         row.addStretch(1)
         row.addWidget(close)
         self.report_lay.addLayout(row)
@@ -365,8 +442,21 @@ class MainDialog(QDialog):
     def _retry(self):
         words = batch.retry_words(self.total.outcomes)
         if words:
-            self._retrying = words
             self._open_state(words)
+
+    def _more_words(self):
+        """Back to the word list for another round. The book stays parsed and
+        the report keeps what the earlier rounds produced.
+
+        The old column stays in the box, selected: pasting the next one
+        replaces it, and until then there is still something to compare the
+        report against.
+        """
+        self.state = None
+        self.report_btn.show()
+        self.stack.setCurrentIndex(PAGE_INPUT)
+        self.words_edit.setFocus()
+        self.words_edit.selectAll()
 
 
     # ---- page 4: choose the role and the meaning
@@ -389,6 +479,7 @@ class MainDialog(QDialog):
         lay.addWidget(self.ch_info)
         self.ch_list = QListWidget()
         self.ch_list.setWordWrap(True)
+        self.ch_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # same as the pick list
         self.ch_list.itemClicked.connect(self._clicked_meaning)
         lay.addWidget(self.ch_list, 1)
         row = QHBoxLayout()
@@ -449,6 +540,7 @@ class MainDialog(QDialog):
         chosen = st.current.role_index
         for i, text in enumerate(labels):
             button = QPushButton(text)
+            button.setAutoDefault(False)
             button.setCheckable(True)
             button.setChecked(i == chosen)
             button.clicked.connect(lambda _=False, k=i: self._pick_role(k))
