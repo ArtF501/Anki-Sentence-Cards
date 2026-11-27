@@ -147,10 +147,14 @@ class MainDialog(QDialog):
         self.manual_edit.hide()
         lay.addWidget(self.manual_edit)
         row = QHBoxLayout()
+        self.back_btn = QPushButton("Назад")
+        self.back_btn.setToolTip("Вернуться к предыдущему слову (Backspace)")
+        self.back_btn.clicked.connect(self._back)
         self.manual_btn = QPushButton("Вписать предложение вручную")
         self.manual_btn.clicked.connect(self._manual)
         skip = QPushButton("Пропустить")
         skip.clicked.connect(self._skip)
+        row.addWidget(self.back_btn)
         row.addWidget(self.manual_btn)
         row.addStretch(1)
         row.addWidget(skip)
@@ -164,6 +168,7 @@ class MainDialog(QDialog):
             return
         word = st.current
         self.title.setText("%s    %s" % (word, st.counter))
+        self.back_btn.setEnabled(bool(st.history))
         self.occs, truncated = find_occurrences(self.sentences, word, self.settings.occurrence_limit)
         self.manual_edit.clear()
         self.manual_edit.hide()
@@ -209,11 +214,20 @@ class MainDialog(QDialog):
         self.state.skip()
         self._show_word()
 
+    def _back(self):
+        if self.state is not None and self.state.back():
+            self._show_word()
+
     def keyPressEvent(self, e):
         digit = e.text() in tuple("123456789")
         page = self.stack.currentIndex()
-        if page == PAGE_PICK and digit and not self.manual_edit.hasFocus():
+        typing = self.manual_edit.hasFocus()
+        if page == PAGE_PICK and digit and not typing:
             self._select(int(e.text()) - 1)
+            return
+        if (page == PAGE_PICK and not typing
+                and e.key() == Qt.Key.Key_Backspace):
+            self._back()
             return
         if page == PAGE_CHOOSE and digit:
             self._pick_meaning(int(e.text()) - 1)
@@ -335,9 +349,13 @@ class MainDialog(QDialog):
         row = QHBoxLayout()
         self.retry_btn = QPushButton("Повторить проблемные")
         self.retry_btn.clicked.connect(self._retry)
+        more = QPushButton("Ещё слова")
+        more.setToolTip("Вернуться к списку слов; книга останется загруженной")
+        more.clicked.connect(self._more_words)
         close = QPushButton("Закрыть")
         close.clicked.connect(self.accept)
         row.addWidget(self.retry_btn)
+        row.addWidget(more)
         row.addStretch(1)
         row.addWidget(close)
         self.report_lay.addLayout(row)
@@ -367,6 +385,14 @@ class MainDialog(QDialog):
         if words:
             self._retrying = words
             self._open_state(words)
+
+    def _more_words(self):
+        """Back to the word list for another round. The book stays parsed and
+        the report keeps what the earlier rounds produced."""
+        self.state = None
+        self.words_edit.clear()
+        self.stack.setCurrentIndex(PAGE_INPUT)
+        self.words_edit.setFocus()
 
 
     # ---- page 4: choose the role and the meaning

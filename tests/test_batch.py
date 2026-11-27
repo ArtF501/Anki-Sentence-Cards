@@ -539,3 +539,45 @@ def test_report_plain_carries_warnings_skipped_and_every_group():
 
 def test_report_plain_says_so_when_nothing_was_created():
     assert b.report_plain([], [], []) == "Ничего не создано."
+
+
+def test_pick_state_back_undoes_a_pick():
+    st = b.PickState(["a", "b", "c"])
+    st.choose(occ())
+    assert st.back() is True
+    assert st.current == "a" and st.counter == "1 из 3"
+    assert st.picks == []
+    st.choose(occ())
+    st.choose(occ())
+    assert [p.word for p in st.picks] == ["a", "b"]
+
+
+def test_pick_state_back_undoes_a_skip():
+    st = b.PickState(["a", "b"])
+    st.skip()
+    assert st.back() is True
+    assert st.skipped == [] and st.current == "a"
+
+
+def test_pick_state_back_at_the_first_word_does_nothing():
+    st = b.PickState(["a", "b"])
+    assert st.back() is False
+    assert st.current == "a" and st.picks == [] and st.skipped == []
+
+
+def test_pick_state_back_undoes_the_last_action_whatever_it_was():
+    st = b.PickState(["a", "b", "c"])
+    st.skip()
+    st.choose(occ())
+    assert st.back() is True          # the pick of "b", not the skip of "a"
+    assert st.skipped == ["a"] and st.picks == [] and st.current == "b"
+    assert st.back() is True
+    assert st.skipped == [] and st.current == "a"
+
+
+def test_pick_state_back_works_after_the_last_word():
+    st = b.PickState(["a"])
+    st.choose(occ())
+    assert st.done
+    assert st.back() is True
+    assert not st.done and st.current == "a" and st.picks == []

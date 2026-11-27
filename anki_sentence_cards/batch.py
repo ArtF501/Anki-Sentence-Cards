@@ -27,6 +27,7 @@ NOT_PROCESSED = "not_processed"
 
 MAX_WORKERS = 8
 STOPPED = "перерыв прерван"
+_PICKED, _SKIPPED = "picked", "skipped"
 
 
 _LEAD = re.compile(r"^\(?\d+[.)]\s+|^[-*\u2022]\s+")
@@ -86,6 +87,8 @@ class PickState:
         self.index = 0
         self.picks: List[Pick] = []
         self.skipped: List[str] = []
+        # what each step was, so one can be taken back in order
+        self.history: List[str] = []
 
     @property
     def done(self) -> bool:
@@ -102,12 +105,29 @@ class PickState:
     def choose(self, occ: Occurrence) -> None:
         if not self.done:
             self.picks.append(Pick(self.words[self.index], occ))
+            self.history.append(_PICKED)
             self.index += 1
 
     def skip(self) -> None:
         if not self.done:
             self.skipped.append(self.words[self.index])
+            self.history.append(_SKIPPED)
             self.index += 1
+
+    def back(self) -> bool:
+        """Take the last step back: a misclick is not a one-way door.
+
+        False when there is nothing behind — the caller leaves the page as it
+        is. Works after the last word too, so the final choice is reachable.
+        """
+        if not self.history:
+            return False
+        if self.history.pop() == _PICKED:
+            self.picks.pop()
+        else:
+            self.skipped.pop()
+        self.index -= 1
+        return True
 
     def choose_manual(self, sentence: str) -> bool:
         """False (and nothing happens) for an empty sentence."""
