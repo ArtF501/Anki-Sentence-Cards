@@ -239,6 +239,9 @@ class MainDialog(QDialog):
             "Выбрано слов: %d, пропущено: %d. «Назад» вернёт к последнему слову."
             % (len(st.picks), len(st.skipped)))
         self.list.clear()
+        # an empty box over the whole page reads as a failure; hiding it makes
+        # the rest of the page float, so the list says what it is instead
+        self.list.addItem(QListWidgetItem("— все слова разобраны —"))
         self.manual_edit.clear()
         self.manual_edit.hide()
         self.manual_btn.hide()
