@@ -135,9 +135,26 @@ def _ensure_pypdf():
     return pypdf
 
 
+def _page_text(page) -> str:
+    """One page as text, read in layout mode.
+
+    The plain extractor decides where the spaces are by the size of the jump
+    between two text runs, so a book that kerns or justifies its lines — which
+    draws `speak` as `s` at one point and `peak` at the next — comes out as
+    `s peak`, and the word is then neither readable nor findable. Layout mode
+    measures where the glyphs actually land and does not invent that space.
+    It is marked experimental in pypdf, so a page it cannot handle is read the
+    old way rather than lost.
+    """
+    try:
+        return page.extract_text(extraction_mode="layout") or ""
+    except Exception:
+        return page.extract_text() or ""
+
+
 def _load_pdf(path: Path) -> str:
     _ensure_typing_extensions()
     pypdf = _ensure_pypdf()
 
     reader = pypdf.PdfReader(str(path))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    return "\n".join(_page_text(page) for page in reader.pages)

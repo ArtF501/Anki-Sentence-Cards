@@ -52,7 +52,8 @@ def test_wrong_shape_cache_is_reparsed(tmp_path):
     library.load_book(p, cache)
     cf = _cache_path(p, cache)
     mt = json.loads(cf.read_text())["mtime"]
-    cf.write_text(json.dumps({"v": 1, "mtime": mt, "sentences": [1, 2]}))
+    cf.write_text(json.dumps({"v": library._CACHE_VERSION, "mtime": mt,
+                              "sentences": [1, 2]}))
     assert library.load_book(p, cache).sentences == ["One.", "Two."]
 
 

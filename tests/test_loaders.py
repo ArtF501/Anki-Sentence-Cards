@@ -134,3 +134,54 @@ def test_pdf_hyphenated_line_break_is_joined(tmp_path):
     text = normalize(load_text(p))
     assert "interesting book" in text
     assert "Anglo-Saxon kings" in text
+
+
+def _positioned_pdf(runs):
+    """PDF whose text runs are each placed with their own Tm.
+
+    This is how a typeset book draws a line it has kerned or justified, and
+    it is what makes the plain extractor guess a space in the middle of a
+    word. `runs` is [(x, y, text), ...].
+    """
+    body = " ".join("1 0 0 1 %d %d Tm (%s) Tj" % (x, y, t) for x, y, t in runs)
+    stream = "BT /F1 12 Tf " + body + " ET"
+    objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >>",
+        "<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += ("%d 0 obj\n%s\nendobj\n" % (i, o)).encode()
+    x = len(out)
+    out += ("xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)).encode()
+    out += "".join("%010d 00000 n \n" % o for o in offs).encode()
+    out += ("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+            % (len(objs) + 1, x)).encode()
+    return out
+
+
+def test_pdf_word_split_across_text_runs_stays_whole(tmp_path):
+    p = tmp_path / "split.pdf"
+    p.write_bytes(_positioned_pdf([(50, 700, "He wanted to s"),
+                                   (125, 700, "peak to her.")]))
+    assert "speak to her" in load_text(p)
+
+
+def test_pdf_falls_back_to_plain_when_layout_fails(tmp_path, monkeypatch):
+    p = tmp_path / "ok.pdf"
+    p.write_bytes(_positioned_pdf([(50, 700, "A plain sentence.")]))
+    pypdf = loaders._ensure_pypdf()
+    original = pypdf._page.PageObject.extract_text
+
+    def picky(self, *a, **kw):
+        if kw.get("extraction_mode") == "layout":
+            raise ValueError("layout mode gave up")
+        return original(self, *a, **kw)
+
+    monkeypatch.setattr(pypdf._page.PageObject, "extract_text", picky)
+    assert "A plain sentence." in load_text(p)
