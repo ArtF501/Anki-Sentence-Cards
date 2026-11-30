@@ -14,6 +14,17 @@ folder there (File Explorer, or `xcopy /E /I anki_sentence_cards "%APPDATA%\Anki
 restart Anki. Alternatively zip the *contents* of the folder (`manifest.json` must be at the zip root)
 and rename it to `.ankiaddon`, then Tools > Add-ons > Install from file.
 
+## What is fixed and what is not
+
+The note type is free: deck, note type and the field mapping are chosen in the
+add-on's settings (`DEFAULT_FIELD_NAMES` in `notes.py` is only the guess made
+when a field of that name exists). Only the front field is mandatory; `Sound of
+sentence` and `Notes` are never offered or filled.
+
+The language pair is not free: English to Russian is wired in (Reverso's
+`english-russian` page, DeepL `target_lang=RU`, English dictionaries, `en-GB`
+or `en-US` speech), and the interface is in Russian.
+
 ## Tests
 
 `./.venv/bin/pytest -q` from the repository root (create the venv with `python3 -m venv .venv`
