@@ -603,3 +603,25 @@ def test_merge_results_does_not_repeat_a_warning():
     new = b.BatchResult([], ["ключ DeepL не задан", "и ещё одно"])
     assert b.merge_results(prev, new, []).warnings == [
         "ключ DeepL не задан", "и ещё одно"]
+
+
+def test_source_text_cannot_bring_html_into_a_card():
+    """Everything but the front is plain text from a dictionary, a translator
+    or a scraped page — Wiktionary is a wiki anyone can edit. Anki shows a
+    field in a webview, so a tag that reaches it is live markup, and the
+    reviewer's webview can talk to Anki. Only the front is ours to format."""
+    col = FakeCol()
+    d = CardDraft("w", {
+        "front": "He was <b>w</b> here.",
+        "translate": "перевод <b>с тегом</b>",
+        "meaning": 'a thing <img src=x onerror="pycmd(1)"> here',
+        "pos": "noun", "ipa": "", "sound": "[sound:w_1234abcd.mp3]"})
+    add_note(col, d, "D", "N", {"front": "Front", "translate": "Translate",
+                                "meaning": "Meaning", "pos": "Type of word",
+                                "sound": "Sound of word"})
+    note = col.added[0]
+    assert note["Front"] == "He was <b>w</b> here."      # our own markup stands
+    assert note["Sound of word"] == "[sound:w_1234abcd.mp3]"  # Anki's own syntax
+    assert "<img" not in note["Meaning"]
+    assert "&lt;img" in note["Meaning"]
+    assert note["Translate"] == "перевод &lt;b&gt;с тегом&lt;/b&gt;"

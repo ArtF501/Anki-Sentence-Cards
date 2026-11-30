@@ -19,6 +19,7 @@ RETRIES = 2  # extra attempts after the first: 3 in total
 PAUSE = 0.5
 USER_AGENT = "Mozilla/5.0 anki-sentence-cards"
 PER_HOST = 2  # the break fetches words in parallel; one host must not be flooded
+MAX_BYTES = 8 * 1024 * 1024  # nothing asked for here is big; a flood is a bug or worse
 
 _host_lock = threading.Lock()
 _host_gates = {}
@@ -26,7 +27,7 @@ _host_gates = {}
 
 def _gate(url: str):
     """Semaphore of this URL's host, shared by every thread of the add-on."""
-    host = urllib.parse.urlsplit(url).netloc.lower()
+    host = _host(url)
     with _host_lock:
         gate = _host_gates.get(host)
         if gate is None:
@@ -38,8 +39,29 @@ class SourceError(Exception):
     """A source failed; str(e) is a short message for the user."""
 
 
+class _DropAuthOnHostChange(urllib.request.HTTPRedirectHandler):
+    """urllib copies every header onto a redirect, the DeepL key included.
+
+    A redirect away from the service the key belongs to would hand it to
+    whoever answers there, so it is removed when the host changes.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and _host(newurl) != _host(req.full_url):
+            new.remove_header("Authorization")
+        return new
+
+
+_opener = urllib.request.build_opener(_DropAuthOnHostChange())
+
+
+def _host(url: str) -> str:
+    return urllib.parse.urlsplit(url).netloc.lower()
+
+
 def _urlopen(req, timeout):  # the only function that touches the network
-    return urllib.request.urlopen(req, timeout=timeout)
+    return _opener.open(req, timeout=timeout)
 
 
 def _sleep(seconds):
@@ -63,7 +85,10 @@ def _fetch(url: str, params: Optional[dict], data: Optional[dict],
             req = urllib.request.Request(url, data=body, headers=hdrs)
             with gate:
                 with _urlopen(req, timeout) as resp:
-                    return resp.read()
+                    payload = resp.read(MAX_BYTES + 1)
+            if len(payload) > MAX_BYTES:
+                raise SourceError("сервис прислал слишком много данных")
+            return payload
         except urllib.error.HTTPError as e:
             e.close()
             last = "сервис ответил ошибкой %d" % e.code
@@ -78,6 +103,8 @@ def _fetch(url: str, params: Optional[dict], data: Optional[dict],
                 last = "нет соединения с сервисом"
         except ValueError:
             raise SourceError("некорректный адрес сервиса")
+        except SourceError:
+            raise  # our own refusal: a retry would fetch the same thing again
         except Exception:  # OSError, ssl, http.client errors: never leak raw
             last = "сбой сети"
     raise SourceError(last)

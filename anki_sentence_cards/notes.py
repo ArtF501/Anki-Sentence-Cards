@@ -5,6 +5,7 @@ typing, so the pure part (resolve_field_map) is testable without Anki.
 """
 from __future__ import annotations
 
+import html
 import re
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
@@ -22,6 +23,13 @@ DEFAULT_FIELD_NAMES = {
 
 # Never filled by the addon, never offered for mapping.
 _EXCLUDED = ("Sound of sentence", "Notes")
+
+# Fields written as they are: the front is markup we built ourselves (the
+# sentence is escaped there and the word wrapped in <b>), and the sound field
+# is Anki's own [sound:...] syntax. Everything else is plain text from a
+# dictionary, a translator or a scraped page, and Anki renders a field as HTML
+# in a webview — so it is escaped on the way in.
+_AS_IS = ("front", "sound")
 
 TAG_ALL = "asc"
 TAG_INCOMPLETE = "auto-incomplete"
@@ -172,7 +180,7 @@ def add_note(col, draft: "CardDraft", deck: str, notetype: str, field_map: Dict[
         name = field_map.get(key)
         if name:
             try:
-                note[name] = value
+                note[name] = value if key in _AS_IS else html.escape(value, quote=False)
             except KeyError:
                 raise NoteError("В типе заметки нет поля «%s»" % name)
     for tag in note_tags(draft.missing):

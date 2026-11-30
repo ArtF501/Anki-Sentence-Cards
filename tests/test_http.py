@@ -2,6 +2,7 @@ import io
 import socket
 import time
 import urllib.error
+import urllib.request
 
 import pytest
 
@@ -12,8 +13,8 @@ class FakeResp:
     def __init__(self, body=b"{}"):
         self._body = body
 
-    def read(self):
-        return self._body
+    def read(self, amount=None):
+        return self._body if amount is None else self._body[:amount]
 
     def __enter__(self):
         return self
@@ -187,3 +188,34 @@ def test_different_hosts_do_not_wait_for_each_other(monkeypatch):
     for t in threads:
         t.join()
     assert state["max"] == 4
+
+
+def test_a_flood_of_a_response_is_refused(transport):
+    """Nothing this add-on asks for is big. A service that answers with a
+    gigabyte — broken, hostile or redirected somewhere else — must not be
+    read into memory."""
+    transport["script"] = [b"x" * (http.MAX_BYTES + 1)]
+    with pytest.raises(http.SourceError, match="слишком много"):
+        http.get_bytes("https://x/y")
+    assert len(transport["calls"]) == 1  # and not retried twice more
+    transport["script"] = [b"x" * http.MAX_BYTES]
+    assert len(http.get_bytes("https://x/y")) == http.MAX_BYTES
+
+
+def _redirect(from_url, to_url):
+    req = urllib.request.Request(from_url, headers={"Authorization": "DeepL-Auth-Key secret"})
+    handler = http._DropAuthOnHostChange()
+    return handler.redirect_request(req, io.BytesIO(b""), 302, "Found", {}, to_url)
+
+
+def test_the_key_does_not_follow_a_redirect_to_another_host():
+    """urllib re-sends every header on a redirect, so a redirect away from
+    DeepL would hand the user's key to whoever answers."""
+    new = _redirect("https://api-free.deepl.com/v2/translate", "https://evil.test/v2")
+    assert new.get_header("Authorization") is None
+
+
+def test_the_key_survives_a_redirect_inside_the_same_host():
+    new = _redirect("https://api-free.deepl.com/v2/translate",
+                    "https://api-free.deepl.com/v2/translate/")
+    assert new.get_header("Authorization") == "DeepL-Auth-Key secret"

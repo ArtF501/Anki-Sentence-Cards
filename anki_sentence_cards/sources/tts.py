@@ -25,4 +25,4 @@ def synthesize(word: str, lang: str = "en-GB") -> bytes:
 
 def media_name(word: str, data: bytes) -> str:
     safe = re.sub(r"[^\w-]+", "_", word.strip().lower())[:60].strip("_-") or "word"
-    return "%s_%s.mp3" % (safe, hashlib.sha1(data).hexdigest()[:8])
+    return "%s_%s.mp3" % (safe, hashlib.sha1(data, usedforsecurity=False).hexdigest()[:8])

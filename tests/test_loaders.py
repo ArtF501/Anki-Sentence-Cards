@@ -261,3 +261,19 @@ def test_page_layout_mode_drops_is_read_the_old_way(tmp_path):
     p = tmp_path / "rotated.pdf"
     p.write_bytes(_rotated_pdf())
     assert "A page whose only text is rotated." in load_text(p)
+
+
+def test_epub_with_an_oversized_member_is_refused(tmp_path, monkeypatch):
+    """A zip can hide a gigabyte of zeros in a few kilobytes. The book is the
+    user's own file, but the add-on is given to other people too, and an
+    unpacked member goes straight into memory."""
+    monkeypatch.setattr(loaders, "MAX_MEMBER", 1024)
+    p = tmp_path / "bomb.epub"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("META-INF/container.xml",
+                   '<container><rootfile full-path="c.opf"/></container>')
+        z.writestr("c.opf", '<package><manifest><item id="a" href="a.xhtml"/>'
+                            '</manifest><spine><itemref idref="a"/></spine></package>')
+        z.writestr("a.xhtml", "<p>" + "A" * 50000 + "</p>")
+    with pytest.raises(BookLoadError):
+        load_text(p)

@@ -8,6 +8,12 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 
+# A zip hides a gigabyte of zeros in a few kilobytes, and an unpacked member
+# goes straight into memory. A chapter of a novel is well under a megabyte.
+MAX_MEMBER = 64 * 1024 * 1024
+MAX_TOTAL = 256 * 1024 * 1024
+
+
 class UnsupportedFormat(Exception):
     pass
 
@@ -75,12 +81,28 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+class _Budget:
+    """Reads members of a zip while they stay within a sane size."""
+
+    def __init__(self, z):
+        self.z = z
+        self.left = MAX_TOTAL
+
+    def read(self, name: str) -> bytes:
+        size = self.z.getinfo(name).file_size
+        if size > MAX_MEMBER or size > self.left:
+            raise ValueError("%s is too big to be part of a book" % name)
+        self.left -= size
+        return self.z.read(name)
+
+
 def _load_epub(path: Path) -> str:
     with zipfile.ZipFile(path) as z:
-        container = ET.fromstring(z.read("META-INF/container.xml"))
+        budget = _Budget(z)
+        container = ET.fromstring(budget.read("META-INF/container.xml"))
         opf_path = next(e.get("full-path") for e in container.iter()
                         if _local(e.tag) == "rootfile")
-        opf = ET.fromstring(z.read(opf_path))
+        opf = ET.fromstring(budget.read(opf_path))
         manifest = {e.get("id"): e.get("href") for e in opf.iter()
                     if _local(e.tag) == "item"}
         spine = [e.get("idref") for e in opf.iter() if _local(e.tag) == "itemref"]
@@ -92,7 +114,7 @@ def _load_epub(path: Path) -> str:
                 continue
             member = posixpath.normpath(posixpath.join(base, unquote(href.split("#")[0])))
             parser = _TextExtractor()
-            parser.feed(z.read(member).decode("utf-8", errors="replace"))
+            parser.feed(budget.read(member).decode("utf-8", errors="replace"))
             chapters.append("".join(parser.parts))
     return "\n\n".join(chapters)
 

@@ -25,6 +25,17 @@ The language pair is not free: English to Russian is wired in (Reverso's
 `english-russian` page, DeepL `target_lang=RU`, English dictionaries, `en-GB`
 or `en-US` speech), and the interface is in Russian.
 
+## Safety notes
+
+Text coming from a dictionary, a translator or a scraped page is escaped
+before it is written into a note: Anki renders a field as HTML in a webview,
+and Wiktionary is a wiki anyone can edit. Only the front field keeps markup,
+and that markup is built here (the sentence is escaped, the word wrapped in
+`<b>`). Book files are parsed with size limits (one zip member 64 MB, a whole
+epub 256 MB), network answers are capped at 8 MB, and the DeepL key is
+dropped from a request that gets redirected to another host. The bundled
+pypdf is 6.21.4.
+
 ## Tests
 
 `./.venv/bin/pytest -q` from the repository root (create the venv with `python3 -m venv .venv`
